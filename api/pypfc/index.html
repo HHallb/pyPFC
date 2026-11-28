@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../../images/pyPFC_favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -2234,7 +2234,8 @@ data from GPU to CPU if necessary.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Density field on CPU.</p>
+                <p>Density field on CPU. This is a copy, which is not affected by
+subsequent time steps (also when running on the CPU device).</p>
               </div>
             </td>
           </tr>
@@ -2521,10 +2522,7 @@ for comprehensive grain orientation analysis.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Establish the PFC time integration scheme and return method handle.</p>
-<p>Configures the selected time integration scheme and returns a function
-handle to the appropriate update method. This method sets up scheme-specific
-parameters and precomputed terms for efficient time stepping.</p>
+        <p>Get the current time integration scheme.</p>
 
 
     <p><span class="doc-section-title">Returns:</span></p>
@@ -2537,69 +2535,18 @@ parameters and precomputed terms for efficient time stepping.</p>
       </thead>
       <tbody>
           <tr class="doc-section-item">
-<td><code>update_density</code></td>            <td>
-                  <code><span title="callable">callable</span></code>
+<td><code>update_scheme</code></td>            <td>
+                  <code><span title="str">str</span></code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Function handle to the selected time integration method.</p>
+                <p>Time integration method: '1st_order', '2nd_order' or 'exponential'.</p>
               </div>
             </td>
           </tr>
       </tbody>
     </table>
 
-
-<p><span class="doc-section-title">Raises:</span></p>
-    <table>
-      <thead>
-        <tr>
-          <th>Type</th>
-          <th>Description</th>
-        </tr>
-      </thead>
-      <tbody>
-          <tr class="doc-section-item">
-            <td>
-                  <code><span title="ValueError">ValueError</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>If alpha, beta, gamma parameters are not provided for '2nd_order' scheme.</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                  <code><span title="ValueError">ValueError</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>If f_denOld_d is not provided for '2nd_order' scheme.</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                  <code><span title="ValueError">ValueError</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>If the specified update_scheme is not supported.</p>
-              </div>
-            </td>
-          </tr>
-      </tbody>
-    </table>
-
-
-<details class="note" open>
-  <summary>Notes</summary>
-  <p>The method automatically precomputes linear terms in Fourier space
-to optimize performance during time stepping. Different schemes require
-different numbers of precomputed terms and have varying stability
-properties and computational costs.</p>
-</details>
 
     </div>
 
@@ -2911,7 +2858,9 @@ for subsequent calculations.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>New density field configuration.</p>
+                <p>New density field configuration. The array is copied (and converted
+to the floating-point precision of the simulation), i.e. it is not
+modified by subsequent time steps (also when running on the CPU device).</p>
               </div>
             </td>
             <td>
@@ -2921,6 +2870,13 @@ for subsequent calculations.</p>
       </tbody>
     </table>
 
+
+<details class="note" open>
+  <summary>Notes</summary>
+  <p>For the '2nd_order' update scheme, the time integration (re)starts from
+rest (zero time derivative of the density field), see
+<code>_set_previous_density()</code>.</p>
+</details>
 
     </div>
 
@@ -2940,6 +2896,12 @@ for subsequent calculations.</p>
     <div class="doc doc-contents ">
 
         <p>Set the time step.</p>
+<p>The precomputed operators of the time integration scheme are updated
+for the new time step. For the '2nd_order' scheme, the density at the
+previous time step is also re-evaluated for the new time step (by a
+second-order Taylor expansion, using the current density, its rate and
+its second time derivative), so that the integration continues without
+loss of accuracy.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -3140,7 +3102,7 @@ two-point correlation function.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Time integration method. Options: '1st_order', '2nd_order', 
+                <p>Time integration method. Options: '1st_order', '2nd_order',
 'exponential'.</p>
               </div>
             </td>
@@ -3151,6 +3113,12 @@ two-point correlation function.</p>
       </tbody>
     </table>
 
+
+<details class="note" open>
+  <summary>Notes</summary>
+  <p>When switching to the '2nd_order' scheme from another scheme, the
+integration starts from rest (zero time derivative of the density).</p>
+</details>
 
     </div>
 

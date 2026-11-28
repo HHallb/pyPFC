@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../../images/pyPFC_favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -828,6 +828,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Configuration Parameters">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#time-integration-schemes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Time integration schemes
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1524,6 +1541,39 @@
 </tr>
 </tbody>
 </table>
+<h3 id="time-integration-schemes">Time integration schemes<a class="headerlink" href="#time-integration-schemes" title="Permanent link">&para;</a></h3>
+<p>With the chemical potential <span class="arithmatex">\(\mu = (g_1 - C_2)\,n - g_2 n^2/2 + g_3 n^3/3\)</span> (evaluated in Fourier space), the available schemes are:</p>
+<table>
+<thead>
+<tr>
+<th>update_scheme</th>
+<th>Evolution equation</th>
+<th>Discretization</th>
+<th>Accuracy in time</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>'1st_order'</td>
+<td><span class="arithmatex">\(\partial n/\partial t = \nabla^2 \mu\)</span></td>
+<td>Semi-implicit Euler (linear part implicit, nonlinear part explicit)</td>
+<td>First order</td>
+</tr>
+<tr>
+<td>'2nd_order'</td>
+<td><span class="arithmatex">\(\gamma\,\partial^2 n/\partial t^2 + \beta\,\partial n/\partial t = \alpha^2 \nabla^2 \mu\)</span></td>
+<td>Three-level scheme, central differences in time, linear part centered over steps <span class="arithmatex">\(n+1\)</span> and <span class="arithmatex">\(n-1\)</span>, nonlinear part explicit at step <span class="arithmatex">\(n\)</span></td>
+<td>Second order</td>
+</tr>
+<tr>
+<td>'exponential'</td>
+<td><span class="arithmatex">\(\partial n/\partial t = \nabla^2 \mu\)</span></td>
+<td>Exponential time differencing (linear part exact, nonlinear part constant over the time step)</td>
+<td>First order (exact for the linear part)</td>
+</tr>
+</tbody>
+</table>
+<p>The parameters <span class="arithmatex">\(\alpha\)</span>, <span class="arithmatex">\(\beta\)</span> and <span class="arithmatex">\(\gamma\)</span> are only used by '2nd_order', which requires <span class="arithmatex">\(\gamma &gt; 0\)</span>. The '2nd_order' scheme starts from rest (zero rate of the density) whenever the density is set by <code>set_density()</code>, and a change of time step by <code>set_dtime()</code> is handled without loss of accuracy. All schemes conserve the mean density exactly.</p>
 <h2 id="pypfc-architecture-overview">pyPFC Architecture Overview<a class="headerlink" href="#pypfc-architecture-overview" title="Permanent link">&para;</a></h2>
 <p>The pyPFC framework follows a strict inheritance hierarchy designed for modularity and extensibility:</p>
 <pre class="mermaid"><code>graph TD
