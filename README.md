@@ -1,7 +1,7 @@
 ![PyPI](https://img.shields.io/pypi/v/pypfc)
 ![License](https://img.shields.io/github/license/HHallb/pyPFC)
 
-![PFC atoms](https://github.com/HHallb/pyPFC/raw/main/docs/images/pyPFC_logo_transparent.png)
+![pyPFC logo](https://github.com/HHallb/pyPFC/raw/main/docs/images/pyPFC_logo_transparent.png)
 
 # A Python package for GPU-accelerated 3D Phase Field Crystal simulations
 

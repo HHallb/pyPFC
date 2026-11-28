@@ -1,3 +1,7 @@
+# Copyright (C) 2026 Håkan Hallberg
+# SPDX-License-Identifier: GPL-3.0-or-later
+# See LICENSE file for full license text
+
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QBrush, QColor, QDoubleValidator, QMouseEvent
 from PySide6.QtWidgets import (

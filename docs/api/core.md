@@ -160,6 +160,18 @@ The general behavior of pyPFC is controlled by a set of configuration parameters
 | update_scheme_params   | [1.0, 1.0, 1.0, None, None, None] | Parameters in the time integration scheme: $[g_1, g_2, g_3, \alpha, \beta, \gamma]$
 | verbose                | True                              | Verbose output (or not)
 
+### Time integration schemes
+
+With the chemical potential $\mu = (g_1 - C_2)\,n - g_2 n^2/2 + g_3 n^3/3$ (evaluated in Fourier space), the available schemes are:
+
+| update_scheme | Evolution equation | Discretization | Accuracy in time
+|---------------|--------------------|----------------|-----------------
+| '1st_order'   | $\partial n/\partial t = \nabla^2 \mu$ | Semi-implicit Euler (linear part implicit, nonlinear part explicit) | First order
+| '2nd_order'   | $\gamma\,\partial^2 n/\partial t^2 + \beta\,\partial n/\partial t = \alpha^2 \nabla^2 \mu$ | Three-level scheme, central differences in time, linear part centered over steps $n+1$ and $n-1$, nonlinear part explicit at step $n$ | Second order
+| 'exponential' | $\partial n/\partial t = \nabla^2 \mu$ | Exponential time differencing (linear part exact, nonlinear part constant over the time step) | First order (exact for the linear part)
+
+The parameters $\alpha$, $\beta$ and $\gamma$ are only used by '2nd_order', which requires $\gamma > 0$. The '2nd_order' scheme starts from rest (zero rate of the density) whenever the density is set by `set_density()`, and a change of time step by `set_dtime()` is handled without loss of accuracy. All schemes conserve the mean density exactly.
+
 ## pyPFC Architecture Overview
 
 The pyPFC framework follows a strict inheritance hierarchy designed for modularity and extensibility:

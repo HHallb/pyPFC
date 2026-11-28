@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61.0", "wheel"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -41,3 +41,7 @@ gui = [
 [project.urls]
 Homepage = "https://github.com/HHallb/pyPFC"
 Repository = "https://github.com/HHallb/pyPFC"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+py-modules = ["pypfc", "pypfc_base", "pypfc_grid", "pypfc_gui", "pypfc_io", "pypfc_ovito", "pypfc_pre"]

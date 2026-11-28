@@ -7,7 +7,7 @@ import torch
 import time
 import os
 from pypfc_io import setup_io
-from typing import Union, List, Optional, Tuple, Dict, Any, Literal, overload
+from typing import Union, List, Optional, Tuple, Dict, Any, Literal, Callable, overload
 class setup_simulation(setup_io):
     """
     This is the primary class for conducting PFC simulations, providing complete
@@ -176,11 +176,8 @@ class setup_simulation(setup_io):
         self._f_den2_d = self._f_den2_d.contiguous()
         self._f_den3_d = self._f_den3_d.contiguous()
 
-        if self._update_scheme=='2nd_order':
-            self._f_denOld_d = torch.zeros((self._nx,self._ny,self._nz_half), dtype=self._ctype_gpu, device=self._device)
-            self._f_denOld_d = self._f_denOld_d.contiguous()
-        else:
-            self._f_denOld_d = None
+        # Density at the previous time step, allocated and initialized by _build_update_scheme() for the '2nd_order' scheme
+        self._f_denOld_d = None
 
         if self._verbose:
             tend = time.time()
@@ -203,7 +200,7 @@ class setup_simulation(setup_io):
         # Define scheme for PFC density field time integration
         # ====================================================
         if self._verbose: tstart = time.time()
-        self.update_density = self.get_update_scheme()
+        self.update_density = self._build_update_scheme()
         if self._verbose:
             tend = time.time()
             print(f'Time to construct the time integration scheme ({self._update_scheme}): {tend-tstart:.3f} s')
@@ -239,13 +236,24 @@ class setup_simulation(setup_io):
     def set_dtime(self, dtime: float) -> None:
         """
         Set the time step.
-        
+
+        The precomputed operators of the time integration scheme are updated
+        for the new time step. For the '2nd_order' scheme, the density at the
+        previous time step is also re-evaluated for the new time step (by a
+        second-order Taylor expansion, using the current density, its rate and
+        its second time derivative), so that the integration continues without
+        loss of accuracy.
+
         Parameters
         ----------
         dtime : float
             Time step size. Must be positive and small enough for stability.
         """
+        dtime_old   = self._dtime
         self._dtime = dtime
+        if self._update_scheme == '2nd_order' and self._f_denOld_d is not None and dtime != dtime_old:
+            self._set_previous_density(dtime_old=dtime_old)
+        self.update_density = self._build_update_scheme()
 
 # =====================================================================================
 
@@ -334,7 +342,7 @@ class setup_simulation(setup_io):
         self._f_H_d  = self.evaluate_directional_correlation_kernel(H0, Rot)
         self._f_H_d  = self._f_H_d.contiguous()
         self._use_H2 = True
-        self.update_density = self.get_update_scheme()  # Recompute the update scheme to include H2
+        self.update_density = self._build_update_scheme()  # Recompute the update scheme to include H2
 
 # =====================================================================================
 
@@ -345,11 +353,33 @@ class setup_simulation(setup_io):
         Parameters
         ----------
         update_scheme : str
-            Time integration method. Options: '1st_order', '2nd_order', 
+            Time integration method. Options: '1st_order', '2nd_order',
             'exponential'.
+
+        Notes
+        -----
+        When switching to the '2nd_order' scheme from another scheme, the
+        integration starts from rest (zero time derivative of the density).
         """
+        if update_scheme not in ('1st_order', '2nd_order', 'exponential'):
+            raise ValueError(f"Unknown update_scheme: {update_scheme}")
+        if update_scheme != '2nd_order' or self._update_scheme != '2nd_order':
+            self._f_denOld_d = None  # Re-initialized by _build_update_scheme(), if needed
         self._update_scheme = update_scheme
-        self.update_density = self.get_update_scheme()
+        self.update_density = self._build_update_scheme()
+
+# =====================================================================================
+
+    def get_update_scheme(self) -> str:
+        """
+        Get the current time integration scheme.
+
+        Returns
+        -------
+        update_scheme : str
+            Time integration method: '1st_order', '2nd_order' or 'exponential'.
+        """
+        return self._update_scheme
 
 # =====================================================================================
 
@@ -364,7 +394,7 @@ class setup_simulation(setup_io):
             Format depends on the selected scheme type.
         """
         self._update_scheme_params = params
-        self.update_density = self.get_update_scheme()  
+        self.update_density = self._build_update_scheme()  
 
 # =====================================================================================
 
@@ -452,11 +482,12 @@ class setup_simulation(setup_io):
         Returns
         -------
         den : ndarray of float, shape (nx,ny,nz)
-            Density field on CPU.
+            Density field on CPU. This is a copy, which is not affected by
+            subsequent time steps (also when running on the CPU device).
         den_av : float
             Spatially averaged density.
         """
-        den      = self._den_d.detach().cpu().numpy()
+        den    = self._den_d.detach().to('cpu', copy=True).numpy()
         den_av = torch.mean(self._den_d).detach().cpu().numpy()
         return den, den_av
 
@@ -468,14 +499,24 @@ class setup_simulation(setup_io):
         
         Updates the density field and automatically computes its Fourier transform
         for subsequent calculations.
-        
+
         Parameters
         ----------
         density : ndarray of float, shape (nx,ny,nz)
-            New density field configuration.
+            New density field configuration. The array is copied (and converted
+            to the floating-point precision of the simulation), i.e. it is not
+            modified by subsequent time steps (also when running on the CPU device).
+
+        Notes
+        -----
+        For the '2nd_order' update scheme, the time integration (re)starts from
+        rest (zero time derivative of the density field), see
+        `_set_previous_density()`.
         """
-        self._den_d   = torch.from_numpy(density).to(self._device)
+        self._den_d   = torch.from_numpy(np.ascontiguousarray(density)).to(device=self._device, dtype=self._dtype_gpu, copy=True)
         self._f_den_d = torch.fft.rfftn(self._den_d).to(self._f_den_d.dtype)
+        if self._f_denOld_d is not None:
+            self._set_previous_density()
 
 # =====================================================================================
 
@@ -573,14 +614,17 @@ class setup_simulation(setup_io):
 
 # =====================================================================================
 
-    def get_update_scheme(self) -> str:
+    def _build_update_scheme(self) -> Callable[..., torch.Tensor]:
         """
         Establish the PFC time integration scheme and return method handle.
         
         Configures the selected time integration scheme and returns a function
         handle to the appropriate update method. This method sets up scheme-specific
-        parameters and precomputed terms for efficient time stepping.
-        
+        parameters and precomputed terms for efficient time stepping. It is a
+        private method, called by the constructor and by the methods that change
+        the scheme, its parameters, the time step or the correlation kernel. Use
+        `get_update_scheme()` to get the name of the current scheme.
+
         Returns
         -------
         update_density : callable
@@ -589,22 +633,34 @@ class setup_simulation(setup_io):
         Raises
         ------
         ValueError
-            If alpha, beta, gamma parameters are not provided for '2nd_order' scheme.
-        ValueError
-            If f_denOld_d is not provided for '2nd_order' scheme.
+            If alpha, beta, gamma parameters are not provided for '2nd_order' scheme,
+            or if gamma is not positive.
         ValueError
             If the specified update_scheme is not supported.
-            
+
         Notes
         -----
         The method automatically precomputes linear terms in Fourier space
         to optimize performance during time stepping. Different schemes require
         different numbers of precomputed terms and have varying stability
-        properties and computational costs.
+        properties and computational costs. The precomputed terms depend on the
+        time step and are updated by `set_dtime()`.
+
+        With the linear operator L = g1 - C2 (- H2) and the nonlinear terms
+        N = -g2*n^2/2 + g3*n^3/3, the chemical potential in Fourier space is
+        mu = L*n + N and the schemes are:
+
+        - '1st_order': dn/dt = lap(mu), semi-implicit Euler (L implicit, N explicit).
+        - '2nd_order': gamma*d2n/dt2 + beta*dn/dt = alpha^2*lap(mu), second-order
+          accurate three-level scheme (see `_update_density_2()`).
+        - 'exponential': dn/dt = lap(mu), exponential time differencing (L exact,
+          N constant over the time step).
         """
 
         # Scheme parameters
         # =================
+        if len(self._update_scheme_params) != 6:
+            raise ValueError("update_scheme_params must contain six entries: [g1, g2, g3, alpha, beta, gamma].")
         g1, _, _, alpha, beta, gamma = self._update_scheme_params
         dt = self._dtime
 
@@ -614,42 +670,115 @@ class setup_simulation(setup_io):
         # Pre-compute contants and define the update function
         # ===================================================
         if self._update_scheme == '1st_order':
-            if self._use_H2:
-                self._f_Lterm_d = -self._k2_d.mul(g1 - self._C2_d - self._f_H_d).contiguous()
-            else:
-                self._f_Lterm_d = -self._k2_d.mul(g1 - self._C2_d).contiguous()
+            # (n^(n) - dt*k^2*N^(n)) * f_Lterm_d = n^(n+1)
+            self._f_Lterm_d = (1.0 / (1.0 + dt * self._k2_d * self._get_linear_operator_d())).contiguous()
             self.update_density = self._update_density_1
         elif self._update_scheme == '2nd_order':
-            if self._update_scheme_params[3:].any() is None or len(self._update_scheme_params) != 6:
+            if any(p is None for p in self._update_scheme_params[3:]):
                 raise ValueError("alpha, beta, gamma parameters must be provided for the '2nd_order' update_scheme.")
+            if not gamma > 0:
+                raise ValueError("gamma must be positive for the '2nd_order' update_scheme (use '1st_order' for gamma = 0).")
+            L_d = self._get_linear_operator_d()
+            self._f_Lterm0_d = float(4 * gamma)
+            self._f_Lterm1_d = float(2 * (dt ** 2) * (alpha ** 2))
+            self._f_Lterm2_d = (2 * (dt ** 2) * (alpha ** 2) * self._k2_d * L_d).contiguous()
+            self._f_Lterm3_d = (2 * gamma + beta * dt + (dt ** 2) * (alpha ** 2) * self._k2_d * L_d).contiguous()
             if self._f_denOld_d is None:
-                raise ValueError("f_denOld_d must be provided for '2nd_order' update_scheme.")
-            self._f_Lterm0_d = 4 * gamma
-            self._f_Lterm1_d = beta * dt - 2 * gamma
-            self._f_Lterm2_d = 2 * (dt ** 2) * alpha ** 2 * self._k2_d.contiguous()
-            if self._use_H2:
-                self._f_Lterm3_d = (2 * gamma + beta * self._dtime +
-                                    2 * (dt ** 2) * (alpha ** 2) *
-                                    self._k2_d.mul(g1 - self._C2_d - self._f_H_d).contiguous())
-            else:
-                self._f_Lterm3_d = (2 * gamma + beta * self._dtime +
-                                    2 * (dt ** 2) * (alpha ** 2) *
-                                    self._k2_d.mul(g1 - self._C2_d).contiguous())
+                # Density at the previous time step, needed by the three-level scheme (start from rest)
+                self._f_denOld_d = torch.empty_like(self._f_den_d).contiguous()
+                self._set_previous_density()
             self.update_density = self._update_density_2
         elif self._update_scheme == 'exponential':
-            if self._use_H2:
-                self._f_Lterm0_d = g1 - self._C2_d - self._f_H_d
-            else:
-                self._f_Lterm0_d = g1 - self._C2_d
-            self._f_Lterm0_d = torch.where(self._f_Lterm0_d == 0,
-                                        torch.tensor(1e-12, device=self._device, dtype=self._dtype_torch),
-                                        self._f_Lterm0_d).contiguous()
-            self._f_Lterm1_d = torch.exp(-self._k2_d.mul(self._f_Lterm0_d) * dt).contiguous()
+            # n^(n+1) = f_Lterm1_d * n^(n) + f_Lterm0_d * N^(n), with
+            # f_Lterm1_d = exp(-k^2*L*dt) and f_Lterm0_d = (exp(-k^2*L*dt) - 1)/L (limit -k^2*dt for L = 0)
+            L_d      = self._get_linear_operator_d()
+            L_safe_d = torch.where(L_d == 0, torch.ones_like(L_d), L_d)
+            self._f_Lterm1_d = torch.exp(-self._k2_d * L_d * dt).contiguous()
+            self._f_Lterm0_d = torch.where(L_d == 0, -self._k2_d * dt,
+                                           torch.expm1(-self._k2_d * L_d * dt) / L_safe_d).contiguous()
             self.update_density = self._update_density_exp
         else:
             raise ValueError(f"Unknown update_scheme: {self._update_scheme}")
 
         return self.update_density
+
+# =====================================================================================
+
+    def _get_linear_operator_d(self) -> torch.Tensor:
+        """
+        Linear part of the chemical potential in Fourier space.
+
+        Returns
+        -------
+        L_d : torch.Tensor
+            The operator g1 - C2 (- H2, if a directional correlation kernel is set),
+            with shape (nx, ny, nz//2+1).
+        """
+        L_d = self._update_scheme_params[0] - self._C2_d
+        if self._use_H2:
+            L_d = L_d - self._f_H_d
+        return L_d
+
+# =====================================================================================
+
+    def _set_previous_density(self, dtime_old: Optional[float] = None) -> None:
+        """
+        Evaluate the density at the previous time step for the '2nd_order' scheme.
+
+        Start from rest (`dtime_old=None`): zero rate of the density, expressed by
+        central differences, means n^(-1) = n^(1). Inserted in the time integration
+        scheme, this gives
+
+            n^(-1) = n^(1) = n^(0) - dt^2*alpha^2*k^2*mu^(0) / (2*gamma + dt^2*alpha^2*k^2*max(L,0))
+
+        which equals the second-order Taylor expansion n^(0) + dt^2/2*d2n/dt2 (with
+        gamma*d2n/dt2 = alpha^2*lap(mu)) for modes resolved by the time step, while
+        modes that oscillate too fast to be resolved (omega*dt > 1) remain bounded.
+
+        Change of time step (`dtime_old` given): the rate and the second time
+        derivative of the density are estimated from the current density, the
+        density at the previous time step (at t - dtime_old) and the evolution
+        equation gamma*d2n/dt2 + beta*dn/dt = alpha^2*lap(mu), with the same
+        regularization of unresolved modes, after which the density at t - dt is
+        obtained by a second-order Taylor expansion for the current time step
+        dt = `self._dtime`.
+
+        Both cases retain the second-order accuracy of the time integration.
+
+        Parameters
+        ----------
+        dtime_old : float, optional
+            If `None` (default), the integration (re)starts from rest. Otherwise,
+            `self._f_denOld_d` is assumed to hold the density at t - dtime_old.
+
+        Notes
+        -----
+        This is a private method used internally by `set_density()`,
+        `set_dtime()` and `_build_update_scheme()`.
+        """
+        _, g2, g3, alpha, beta, gamma = self._update_scheme_params
+        dt = self._dtime
+
+        # Chemical potential in Fourier space, at the current density
+        torch.fft.rfftn(self._den_d.pow(2), out=self._f_den2_d)
+        torch.fft.rfftn(self._den_d.pow(3), out=self._f_den3_d)
+        L_d    = self._get_linear_operator_d()
+        f_mu_d = L_d * self._f_den_d - (g2 / 2) * self._f_den2_d + (g3 / 3) * self._f_den3_d
+
+        # alpha^2*k^2 and the positive part of L (implicit regularization of unresolved modes)
+        x_d    = (alpha ** 2) * self._k2_d
+        Lpos_d = torch.clamp(L_d, min=0.0)
+
+        if dtime_old is None:
+            # Start from rest: n^(-1) = n^(1)
+            self._f_denOld_d.copy_(self._f_den_d - ((dt ** 2) * x_d / (2 * gamma + (dt ** 2) * x_d * Lpos_d)) * f_mu_d)
+        else:
+            # n(t-dt_old) = n - dt_old*v + dt_old^2/2*a, gamma*a + beta*v = -alpha^2*k^2*mu (regularized)
+            dt_r    = max(dt, dtime_old)
+            f_vel_d = (self._f_den_d - self._f_denOld_d) / dtime_old
+            f_acc_d = (-x_d * f_mu_d - beta * f_vel_d) / (gamma + 0.5 * beta * dtime_old + 0.5 * (dt_r ** 2) * x_d * Lpos_d)
+            f_vel_d.add_(f_acc_d, alpha=0.5 * dtime_old)
+            self._f_denOld_d.copy_(self._f_den_d - dt * f_vel_d + (0.5 * dt ** 2) * f_acc_d)
     
 # =====================================================================================
 
@@ -703,18 +832,20 @@ class setup_simulation(setup_io):
         Parameters
         ----------
         f_Lterm_d : torch.Tensor
-            Precomputed linear operator in Fourier space.
-            
+            Precomputed linear operator in Fourier space, 1/(1 + dt*k^2*L).
+
         Returns
         -------
         f_den_new : torch.Tensor
             Updated density field in Fourier space.
-            
+
         Notes
         -----
         This is a private method used internally by `do_step_update()`.
         The scheme has first-order accuracy in time but may require
-        smaller time steps for stability.
+        smaller time steps for stability:
+
+            n^(n+1) = (n^(n) - dt*k^2*N^(n)) / (1 + dt*k^2*L)
         """
 
         # Parameters
@@ -724,9 +855,14 @@ class setup_simulation(setup_io):
         torch.fft.rfftn(self._den_d.pow(2), out=self._f_den2_d)
         torch.fft.rfftn(self._den_d.pow(3), out=self._f_den3_d)
 
+        # Nonlinear term in-place: self._f_tmp_d = k^2*N = k^2*(g3*self._f_den3_d/3 - g2*self._f_den2_d/2)
+        torch.mul(self._f_den3_d, g3 / 3, out=self._f_tmp_d)
+        self._f_tmp_d.sub_(self._f_den2_d, alpha=g2 / 2)
+        self._f_tmp_d.mul_(self._k2_d)
+
         # Update the density field in-place
-        self._f_den_d.sub_(self._dtime * self._k2_d * (-self._f_den2_d * g2 / 2 + self._f_den3_d * g3 / 3))
-        self._f_den_d.div_(1 - self._dtime * f_Lterm_d)
+        self._f_den_d.sub_(self._f_tmp_d, alpha=self._dtime)
+        self._f_den_d.mul_(f_Lterm_d)
 
         return self._f_den_d
     
@@ -734,51 +870,75 @@ class setup_simulation(setup_io):
 
     def _update_density_2(self, f_Lterm0_d: torch.Tensor, f_Lterm1_d: torch.Tensor, f_Lterm2_d: torch.Tensor, f_Lterm3_d: torch.Tensor) -> None:
         """
-        Second-order time integration scheme.
-        
-        Implements a second-order method for improved accuracy
-        and stability compared to first-order methods.
-        
+        Second-order time integration scheme with an inertial term.
+
+        Implements a second-order accurate three-level method for the
+        evolution equation gamma*d2n/dt2 + beta*dn/dt = alpha^2*lap(mu).
+
         Parameters
         ----------
-        f_Lterm0_d : torch.Tensor
-            First precomputed linear operator term.
-        f_Lterm1_d : torch.Tensor  
-            Second precomputed linear operator term.
+        f_Lterm0_d : float
+            Precomputed constant 4*gamma.
+        f_Lterm1_d : float
+            Precomputed constant 2*dt^2*alpha^2.
         f_Lterm2_d : torch.Tensor
-            Third precomputed linear operator term.
+            Precomputed operator 2*dt^2*alpha^2*k^2*L.
         f_Lterm3_d : torch.Tensor
-            Fourth precomputed linear operator term.
-            
+            Precomputed operator 2*gamma + beta*dt + dt^2*alpha^2*k^2*L.
+
         Returns
         -------
         f_den_new : torch.Tensor
             Updated density field in Fourier space.
-            
+
         Notes
         -----
         This is a private method used internally by `do_step_update()`.
-        The scheme provides second-order accuracy in time with improved
-        stability properties at moderate computational cost.
+        Both time derivatives are approximated by central differences, the
+        linear part of the chemical potential, L*n, is evaluated as the mean
+        of steps n+1 and n-1, and the nonlinear part, N, explicitly at step n.
+        All terms are thereby centered at step n, which makes the scheme
+        second-order accurate in time:
+
+            (2*gamma + beta*dt + dt^2*alpha^2*k^2*L) n^(n+1) =
+                4*gamma*n^(n) + (beta*dt - 2*gamma - dt^2*alpha^2*k^2*L) n^(n-1)
+                - 2*dt^2*alpha^2*k^2*N^(n)
+
+        which is evaluated in the equivalent increment form
+
+            n^(n+1) = n^(n-1) + (4*gamma*(n^(n) - n^(n-1))
+                      - 2*dt^2*alpha^2*k^2*(L*n^(n-1) + N^(n))) / (2*gamma + beta*dt + dt^2*alpha^2*k^2*L)
+
+        in which the k = 0 mode (the mean density) is conserved exactly, also in
+        floating-point arithmetic. The linear part is unconditionally stable for
+        L >= 0. The density at the previous step is stored in `self._f_denOld_d`
+        and is initialized by `_set_previous_density()` (second-order Taylor
+        expansion), which retains second-order accuracy also over the first time
+        step. The update is done in-place, without copies of the density field.
         """
         # Parameters
         _, g2, g3, *_ = self._update_scheme_params
-
-        # Maintain a copy of the old density field in Fourier space
-        self._f_denOld_d.copy_(self._f_den_d)
 
         # Forward FFT of the nonlinear density terms (in-place)
         torch.fft.rfftn(self._den_d.pow(2), out=self._f_den2_d)
         torch.fft.rfftn(self._den_d.pow(3), out=self._f_den3_d)
 
-        # Compute nonlinear term in-place: self._f_tmp_d = f_Lterm2_d * (self._f_den2_d/2 - self._f_den3_d/3)
-        self._f_tmp_d.copy_(self._f_den2_d.div(2/g2).sub(self._f_den3_d.div(3/g3)).mul(f_Lterm2_d))
+        # Nonlinear term in-place: self._f_tmp_d = 2*dt^2*alpha^2*k^2*N = f_Lterm1_d*k^2*(g3*self._f_den3_d/3 - g2*self._f_den2_d/2)
+        torch.mul(self._f_den3_d, f_Lterm1_d * g3 / 3, out=self._f_tmp_d)
+        self._f_tmp_d.sub_(self._f_den2_d, alpha=f_Lterm1_d * g2 / 2)
+        self._f_tmp_d.mul_(self._k2_d)
 
-        # Update the density field in-place
-        self._f_den_d.mul_(f_Lterm0_d)
-        self._f_den_d.add_(f_Lterm1_d * self._f_denOld_d)
-        self._f_den_d.add_(self._f_tmp_d)
-        self._f_den_d.div_(f_Lterm3_d)
+        # Remaining terms of the increment (with opposite sign): + 2*dt^2*alpha^2*k^2*L*n^(n-1) - 4*gamma*(n^(n) - n^(n-1))
+        self._f_tmp_d.addcmul_(f_Lterm2_d, self._f_denOld_d)
+        self._f_tmp_d.add_(self._f_denOld_d, alpha=f_Lterm0_d)
+        self._f_tmp_d.sub_(self._f_den_d, alpha=f_Lterm0_d)
+        self._f_tmp_d.div_(f_Lterm3_d)
+
+        # New density in-place, in the buffer holding step n-1: n^(n+1) = n^(n-1) - self._f_tmp_d
+        self._f_denOld_d.sub_(self._f_tmp_d)
+
+        # Swap buffers: self._f_den_d now holds step n+1 and self._f_denOld_d holds step n
+        self._f_den_d, self._f_denOld_d = self._f_denOld_d, self._f_den_d
 
         return self._f_den_d
     
@@ -794,18 +954,22 @@ class setup_simulation(setup_io):
         Parameters
         ----------
         f_Lterm0_d : torch.Tensor
-            First precomputed exponential operator term.
+            Precomputed operator (exp(-k^2*L*dt) - 1)/L (with the limit -k^2*dt for L = 0).
         f_Lterm1_d : torch.Tensor
-            Second precomputed exponential operator term.
-            
+            Precomputed operator exp(-k^2*L*dt).
+
         Returns
         -------
         f_den_new : torch.Tensor
             Updated density field in Fourier space.
-            
+
         Notes
         -----
         This is a private method used internally by `do_step_update()`.
+        The linear part is integrated exactly and the nonlinear part is held
+        constant over the time step (first-order exponential time differencing):
+
+            n^(n+1) = exp(-k^2*L*dt)*n^(n) + (exp(-k^2*L*dt) - 1)/L*N^(n)
         """
 
         # Parameters
@@ -815,13 +979,13 @@ class setup_simulation(setup_io):
         torch.fft.rfftn(self._den_d.pow(2), out=self._f_den2_d)
         torch.fft.rfftn(self._den_d.pow(3), out=self._f_den3_d)
 
-        # Compute nonlinear term out-of-place
-        self._f_tmp_d.copy_((-self._f_den2_d * g2 / 2) + (self._f_den3_d * g3 / 3))
+        # Nonlinear term in-place: self._f_tmp_d = N = g3*self._f_den3_d/3 - g2*self._f_den2_d/2
+        torch.mul(self._f_den3_d, g3 / 3, out=self._f_tmp_d)
+        self._f_tmp_d.sub_(self._f_den2_d, alpha=g2 / 2)
 
-        # Update self._f_den_d in-place:
+        # Update self._f_den_d in-place
+        self._f_tmp_d.mul_(f_Lterm0_d)
         self._f_den_d.mul_(f_Lterm1_d)
-        self._f_tmp_d.mul_(f_Lterm1_d - 1)
-        self._f_tmp_d.div_(f_Lterm0_d)
         self._f_den_d.add_(self._f_tmp_d)
 
         return self._f_den_d
@@ -877,7 +1041,7 @@ class setup_simulation(setup_io):
         ene_av        = ene_sum_value / (nx * ny * nz)
 
         # Copy the resulting energy back to host
-        ene = self._tmp_d.detach().cpu().numpy()
+        ene = self._tmp_d.detach().to('cpu', copy=True).numpy()
 
         if self._verbose:
             tend = time.time()
@@ -930,7 +1094,7 @@ class setup_simulation(setup_io):
         chem_pot_av = torch.sum(self._tmp_d) / (nx * ny * nz)
 
         # Copy the resulting chemical potential back to host
-        chem_pot = self._tmp_d.detach().cpu().numpy()
+        chem_pot = self._tmp_d.detach().to('cpu', copy=True).numpy()
 
         if self._verbose:
             tend = time.time()
@@ -1037,7 +1201,7 @@ class setup_simulation(setup_io):
                 self._tmp_d.sub_(pf_min)
                 self._tmp_d.div_(pf_max - pf_min + 1.0e-15)  # Avoid division by zero
 
-            return self._tmp_d.detach().cpu().numpy()
+            return self._tmp_d.detach().to('cpu', copy=True).numpy()
 
         # Check if f_wavelet_d is a list
         if isinstance(self._f_pf_kernel_d, list):
