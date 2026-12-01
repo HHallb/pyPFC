@@ -2221,3 +2221,150 @@ class setup_base(setup_grid):
         return A
 
 # =====================================================================================
+    def ideal_plane_spacing(self, rot: np.ndarray, direction: Union[str, List[float], np.ndarray] = 'x',
+                            alat: Optional[float] = None, struct: Optional[str] = None, nmax: int = 12) -> float:
+        """
+        Spacing of the lattice planes normal to a given direction, for an unstrained crystal.
+
+        Parameters
+        ----------
+        rot : ndarray of float, shape (3,3)
+            Crystal orientation, using the same convention as the crystal rotations
+            passed to `do_bicrystal()` (maps crystal to lab coordinates, r = rot @ c).
+        direction : {'x', 'y', 'z'} or array_like of float, shape (3,), optional
+            Direction normal to the lattice planes, in the lab frame. Default is 'x'.
+        alat : float, optional
+            Lattice parameter. Defaults to the lattice parameter of the simulation.
+        struct : {'FCC', 'BCC', 'SC'}, optional
+            Crystal structure. Defaults to the crystal structure of the simulation.
+        nmax : int, optional
+            Range of lattice vectors searched, in units of the lattice parameter.
+
+        Returns
+        -------
+        float
+            Plane spacing, i.e. the smallest positive projection of a lattice
+            vector on the direction.
+
+        Raises
+        ------
+        ValueError
+            If the crystal structure is not supported, or if no lattice planes
+            normal to the direction are found within the search range (the
+            direction must be a rational lattice direction, as for the normal
+            of a CSL grain boundary).
+        """
+        alat   = self._alat if alat is None else alat
+        struct = self._struct if struct is None else struct
+        if isinstance(direction, str):
+            axes = {'x': 0, 'y': 1, 'z': 2}
+            if direction.lower() not in axes:
+                raise ValueError(f"direction must be 'x', 'y', 'z' or a vector, got '{direction}'")
+            d = np.eye(3)[axes[direction.lower()]]
+        else:
+            d = np.asarray(direction, dtype=float).reshape(3)
+            d = d / np.linalg.norm(d)
+        n = d @ np.asarray(rot, dtype=float)                       # Direction in crystal coordinates
+
+        # Lattice vectors, in units of alat/2
+        h = np.arange(-2*nmax, 2*nmax + 1)
+        c = np.stack(np.meshgrid(h, h, h, indexing='ij'), axis=-1).reshape(-1, 3)
+        match struct.upper():
+            case 'FCC':
+                c = c[np.sum(c, axis=1) % 2 == 0]
+            case 'BCC':
+                c = c[(c[:, 0] % 2 == c[:, 1] % 2) & (c[:, 1] % 2 == c[:, 2] % 2)]
+            case 'SC':
+                c = c[np.all(c % 2 == 0, axis=1)]
+            case _:
+                raise ValueError(f'Unsupported crystal structure: {struct}')
+
+        # Smallest positive projection on the direction
+        p = np.abs(c @ n) * alat / 2
+        p = p[p > 1.0e-8 * alat]
+        spacing = p.min()
+        if spacing < 1.0e-3 * alat:
+            raise ValueError(f"No lattice planes normal to {d} found within the search range (nmax={nmax})")
+        return float(spacing)
+
+# =====================================================================================
+
+    def measure_grain_strain(self, atom_coord: np.ndarray, gb_pos: Union[List[float], np.ndarray],
+                             plane_spacing: Union[float, List[float], np.ndarray], axis: Union[str, int] = 'x',
+                             margin: float = 10.0, min_planes: int = 10) -> np.ndarray:
+        """
+        Uniform strain of the grains of a periodic multicrystal, normal to its grain boundaries.
+
+        The grain boundaries are assumed to be planar and normal to a coordinate
+        axis, at the positions `gb_pos` along that axis. The grains are the
+        regions between consecutive grain boundaries, including the one across
+        the periodic boundary of the domain. In each grain, the positions of the
+        lattice planes normal to the axis are identified from the atom coordinates
+        (excluding a margin on either side of the grain boundaries), and the strain
+        is evaluated from a linear fit of the plane positions, relative to the
+        unstrained plane spacing.
+
+        Parameters
+        ----------
+        atom_coord : ndarray of float, shape (natoms,3)
+            Atom coordinates, e.g. from `interpolate_density_maxima()`.
+        gb_pos : array_like of float
+            Positions of the grain boundaries along the axis (any order).
+        plane_spacing : float or array_like of float
+            Unstrained spacing of the lattice planes normal to the axis, e.g. from
+            `ideal_plane_spacing()`. A single value for all grains, or one value per
+            grain, in the order of the returned strains.
+        axis : {'x', 'y', 'z'} or {0, 1, 2}, optional
+            Coordinate axis normal to the grain boundaries. Default is 'x'.
+        margin : float, optional
+            Distance from the grain boundaries excluded from the evaluation.
+        min_planes : int, optional
+            Minimum number of lattice planes needed in a grain to evaluate its strain.
+
+        Returns
+        -------
+        eps : ndarray of float, shape (ngb,)
+            Strain of each grain along the axis. Grain i lies between the i:th and
+            the (i+1):th grain boundary, in order of increasing position, and the
+            last grain lies across the periodic boundary of the domain. NaN for
+            grains with fewer than `min_planes` lattice planes in their interior.
+
+        Raises
+        ------
+        ValueError
+            If the axis is invalid, if no grain boundary positions are given, or
+            if the number of plane spacings does not match the number of grains.
+        """
+        axes = {'x': 0, 'y': 1, 'z': 2}
+        if isinstance(axis, str):
+            if axis.lower() not in axes:
+                raise ValueError(f"axis must be 'x', 'y', 'z', 0, 1 or 2, got '{axis}'")
+            axis = axes[axis.lower()]
+        elif axis not in (0, 1, 2):
+            raise ValueError(f"axis must be 'x', 'y', 'z', 0, 1 or 2, got {axis}")
+        L = float(self._domain_size[axis])
+
+        g = np.sort(np.mod(np.asarray(gb_pos, dtype=float).reshape(-1), L))
+        if g.size == 0:
+            raise ValueError("At least one grain boundary position is needed")
+        spacing = np.broadcast_to(np.asarray(plane_spacing, dtype=float), (g.size,)) if np.ndim(plane_spacing) == 0 \
+                  else np.asarray(plane_spacing, dtype=float).reshape(-1)
+        if spacing.size != g.size:
+            raise ValueError(f"Expected 1 or {g.size} plane spacings, got {spacing.size}")
+
+        # Positions along the axis, unwrapped to the interval [g[0], g[0] + L)
+        p = np.mod(np.asarray(atom_coord, dtype=float)[:, axis], L)
+        p[p < g[0]] += L
+        bounds = np.append(g, g[0] + L)
+
+        eps = np.full(g.size, np.nan)
+        for i in range(g.size):
+            ps = np.sort(p[(p > bounds[i] + margin) & (p < bounds[i+1] - margin)])
+            if ps.size < 2:
+                continue
+            planes = np.array([q.mean() for q in np.split(ps, np.flatnonzero(np.diff(ps) > 0.25*spacing[i]) + 1)])
+            if planes.size >= min_planes:
+                eps[i] = np.polyfit(np.arange(planes.size), planes, 1)[0] / spacing[i] - 1.0
+        return eps
+
+# =====================================================================================

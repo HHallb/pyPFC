@@ -158,6 +158,9 @@ class setup_simulation(setup_io):
         self._using_setup_file = False
         self._setup_file_path  = None
         self._use_H2           = False
+        self._H2_params        = None   # (H0, Rot) of the directional correlation kernel, set by set_H2()
+        self._pf_kernel_params = None   # (H0, Rot) of the phase field kernel, set by set_phase_field_kernel()
+        self._C2_is_custom     = False  # True if C2 has been set by set_C2_d()
 
         # Allocate torch tensors and ensure that they are contiguous in memory
         # ====================================================================
@@ -306,8 +309,91 @@ class setup_simulation(setup_io):
         C2_d : torch.Tensor
             Two-point correlation function tensor in Fourier space.
             Must match the grid dimensions and be on the correct device.
+
+        Notes
+        -----
+        The precomputed operators of the time integration scheme are updated
+        to use the new correlation function.
         """
-        self._C2_d = C2_d
+        self._C2_d          = C2_d
+        self._C2_is_custom  = True
+        self.update_density = self._build_update_scheme()
+
+# =====================================================================================
+
+    def set_domain_size(self, domain_size: Union[List[float], np.ndarray]) -> None:
+        """
+        Change the physical size of the simulation domain, keeping the grid.
+
+        The number of grid points (`ndiv`) is kept and the grid spacing changes
+        accordingly. The density values at the grid points are kept, i.e. the
+        density field is affinely stretched (or compressed) together with the
+        domain, and the mean density is unchanged. All quantities that depend on
+        the grid spacing are re-evaluated: the wave vectors, the pair correlation
+        function C2, the directional correlation kernel H2 (if set), the phase
+        field kernels (if set) and the operators of the time integration scheme.
+
+        A typical use is to relax the domain size to zero stress in one or more
+        directions, e.g. normal to the grain boundaries of a periodic bicrystal,
+        where a change of the number of lattice planes otherwise leaves the
+        grains uniformly strained: if the grains are strained by `eps` along x,
+        `set_domain_size([Lx/(1+eps), Ly, Lz])` removes the strain.
+
+        Parameters
+        ----------
+        domain_size : array_like of float, shape (3,)
+            New domain size [Lx, Ly, Lz], in units of the lattice parameter.
+
+        Raises
+        ------
+        ValueError
+            If `domain_size` does not contain three positive, finite values.
+
+        Notes
+        -----
+        For the '2nd_order' scheme, the time integration restarts from rest
+        (zero time derivative of the density). A correlation function set by
+        `set_C2_d()` refers to the previous grid spacing and is replaced by the
+        one evaluated from the model parameters (a warning is issued). Rescaling
+        the domain by more than a small strain (a few percent) changes the
+        lattice spacing far from equilibrium and is not recommended.
+        """
+        domain_size = np.array(domain_size, dtype=self._dtype_cpu, copy=True).reshape(-1)
+        if domain_size.size != 3 or not np.all(np.isfinite(domain_size)) or np.any(domain_size <= 0):
+            raise ValueError(f"domain_size must contain three positive, finite values, got {domain_size}")
+        domain_size_old = np.array(self._domain_size, dtype=self._dtype_cpu)
+
+        # Grid
+        self._domain_size = domain_size
+        self._ddiv        = domain_size / np.asarray(self._ndiv)
+        self._dx, self._dy, self._dz = self._ddiv
+
+        # Wave vectors and correlation functions
+        self._k2_d = self.evaluate_k2_d()
+        if self._C2_is_custom:
+            import warnings
+            warnings.warn("set_domain_size(): the correlation function set by set_C2_d() is replaced by the one "
+                          "evaluated from the model parameters for the new grid spacing.")
+            self._C2_is_custom = False
+        self._C2_d = self.evaluate_C2_d()
+        if self._use_H2:
+            self._f_H_d = self.evaluate_directional_correlation_kernel(*self._H2_params).contiguous()
+
+        # Phase field kernels
+        if self._pf_kernel_params is not None:
+            self.set_phase_field_kernel(*self._pf_kernel_params)
+        if hasattr(self, '_f_pf_smoothing_kernel_d'):
+            self.set_phase_field_smoothing_kernel()
+
+        # Time integration scheme ('2nd_order': restart from rest)
+        if self._f_denOld_d is not None:
+            self._f_denOld_d = None
+        self.update_density = self._build_update_scheme()
+
+        # Log the change in the setup file, if active
+        if self._using_setup_file:
+            self.append_to_info_file(f'Domain size changed from {domain_size_old} to {domain_size} (grid spacing {self._ddiv})',
+                                     output_path=self._setup_file_path)
 
 # =====================================================================================
 
@@ -339,9 +425,10 @@ class setup_simulation(setup_io):
             Rotation matrix for orienting the kernel. If None,
             uses identity orientation.
         """
-        self._f_H_d  = self.evaluate_directional_correlation_kernel(H0, Rot)
-        self._f_H_d  = self._f_H_d.contiguous()
-        self._use_H2 = True
+        self._f_H_d     = self.evaluate_directional_correlation_kernel(H0, Rot)
+        self._f_H_d     = self._f_H_d.contiguous()
+        self._use_H2    = True
+        self._H2_params = (H0, Rot)
         self.update_density = self._build_update_scheme()  # Recompute the update scheme to include H2
 
 # =====================================================================================
@@ -541,6 +628,7 @@ class setup_simulation(setup_io):
         else:
             self._f_pf_kernel_d = self.evaluate_directional_correlation_kernel(H0, Rot)
             self._f_pf_kernel_d = self._f_pf_kernel_d.contiguous()
+        self._pf_kernel_params = (H0, Rot)
 
 # =====================================================================================
 
@@ -555,7 +643,8 @@ class setup_simulation(setup_io):
         pf_gauss_var : float, optional
             Gaussian variance for smoothing kernel. If `None`, uses current value.
         """
-        self._pf_gauss_var = pf_gauss_var
+        if pf_gauss_var is not None:
+            self._pf_gauss_var = pf_gauss_var
         denom1 = 2 * self._pf_gauss_var**2
         denom2 = self._pf_gauss_var * torch.sqrt(torch.tensor(2.0, device=self._device, dtype=self._dtype_gpu))
         self._f_pf_smoothing_kernel_d = torch.exp(-self._k2_d / denom1) / denom2

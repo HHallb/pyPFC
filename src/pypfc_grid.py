@@ -123,9 +123,9 @@ class setup_grid:
         Returns
         -------
         numpy.ndarray
-            Physical domain size [Lx, Ly, Lz] in lattice parameters.
+            Physical domain size [Lx, Ly, Lz] in lattice parameters (a copy).
         """
-        return self._domain_size
+        return np.array(self._domain_size, copy=True)
 
 # =====================================================================================
 

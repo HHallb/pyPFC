@@ -8,9 +8,13 @@
 
 pyPFC is a high-performance simulation framework designed for modeling crystal structures and their evolution using the Phase Field Crystal (PFC) method. The code uses PyTorch to allow execution on both CPUs and GPUs, with particularly efficiency gained on GPU platforms. pyPFC is developed with a combined focus on computational efficiency, flexibility and accessibility, making it suitable for both research and educational purposes. Areas of application include:
 
-- **Materials Science**: Crystal growth and microstructure evolution
-- **Computational Physics**: Pattern formation, defect evolution and elastic interactions
-- **Metallurgy**: Grain boundary and dislocation mechanics
+- **Materials science:** Crystal growth and solidification, from single crystals to polycrystalline microstructures.
+
+- **Metallurgy:** Grain boundary migration, grain growth and rotation, subgrain coarsening and grain boundary interactions with particles.
+
+- **Computational physics:** Formation, evolution and structural analysis of crystalline defects such as dislocations, including their elastic interactions.
+
+pyPFC is the phase field crystal sibling of the Python-based level set code [pyLSET](https://github.com/HHallb/pyLSET).
 
 ## Key Features
 

@@ -3,13 +3,22 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [Unreleased] - 2026-11-30
+## [Unreleased] - 2026-12-01
 
 ### Added
 
+- Added `set_domain_size()` in `pypfc` to change the physical size of the simulation domain in place, keeping the grid (`ndiv`) and the density values at the grid points (affine stretch, unchanged mean density). The wave vectors, the pair correlation function, the directional correlation kernel and phase field kernels (if set) and the time integration operators are re-evaluated. Typical use: relaxing a periodic bicrystal to zero stress normal to the grain boundaries, where a change of the number of lattice planes otherwise leaves the grains uniformly strained
+- Added `ideal_plane_spacing()` in `pypfc_base` to evaluate the spacing of the lattice planes normal to an arbitrary direction (or coordinate axis) for a given crystal orientation and structure (FCC, BCC, SC)
+- Added `measure_grain_strain()` in `pypfc_base` to evaluate the uniform strain of each grain of a periodic multicrystal normal to its grain boundaries (planar, normal to any coordinate axis, any number of grain boundaries), from a fit of the lattice plane positions in the grain interiors
+
 ### Changed
 
+- `get_domain_size()` in `pypfc_grid` now returns a copy of the domain size, so that modifying the returned array does not change the internal state
+
 ### Fixed
+
+- Corrected `set_C2_d()` in `pypfc`: the operators of the time integration scheme are now updated (previously, a correlation function set after construction was used in energy evaluations but not in the time integration)
+- Corrected `set_phase_field_smoothing_kernel()` in `pypfc`: `pf_gauss_var=None` now keeps the current variance, as documented (previously it raised an error)
 
 ### Deprecated
 
