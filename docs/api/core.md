@@ -148,6 +148,7 @@ The general behavior of pyPFC is controlled by a set of configuration parameters
 | dtype_cpu              | np.double                         | Floating-point precision of numpy arrays
 | dtype_gpu              | torch.float64                     | Floating-point precision of PyTorch tensors
 | evaluate_phase_field   | True                              | Evaluate phase field (or not)
+| mobility_m0            | 0.0                               | Mobility parameter $m_0$ of the time integration (0: conserved PFC dynamics; $> 0$: accelerated equilibration, see below)
 | normalize_pf           | True                              | Normalize the phase fields to [0,1], or not
 | npeaks                 | 2                                 | Number of Gaussian peaks, excluding the zero-mode peak, to use in $C_2$
 | pf_gauss_var           | 0.1                               | Variance of the Gaussian smoothing kernel used in phase field evaluations
@@ -171,6 +172,8 @@ With the chemical potential $\mu = (g_1 - C_2)\,n - g_2 n^2/2 + g_3 n^3/3$ (eval
 | 'exponential' | $\partial n/\partial t = \nabla^2 \mu$ | Exponential time differencing (linear part exact, nonlinear part constant over the time step) | First order (exact for the linear part)
 
 The parameters $\alpha$, $\beta$ and $\gamma$ are only used by '2nd_order', which requires $\gamma > 0$. The '2nd_order' scheme starts from rest (zero rate of the density) whenever the density is set by `set_density()`, and a change of time step by `set_dtime()` is handled without loss of accuracy. All schemes conserve the mean density exactly.
+
+In Fourier space, $\nabla^2 \mu$ is evaluated as $-M(k)\,\hat\mu$ with the mobility operator $M(k) = k^2 + m_0$ for $k \neq 0$ and $M(0) = 0$ (configuration parameter `mobility_m0`, or `set_mobility_m0()`). The default, $m_0 = 0$, gives the conserved PFC dynamics. Under the conserved dynamics, density modulations with long wavelengths relax slowly, at a rate proportional to $k^2$, which makes the equilibration of large domains slow (e.g. the redistribution of mass between the grains and the grain boundaries of a bicrystal). With $m_0 > 0$, these modulations relax at a rate set by $m_0$ instead, while the mean density is still conserved and the stationary states (uniform chemical potential) are unchanged. The path to equilibrium is then not the physical PFC dynamics, so $m_0 > 0$ is intended for the equilibration of states whose time evolution is not of interest.
 
 ## pyPFC Architecture Overview
 

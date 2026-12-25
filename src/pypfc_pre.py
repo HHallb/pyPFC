@@ -309,7 +309,8 @@ class setup_pre(setup_base):
 
 # =====================================================================================
 
-    def do_bicrystal(self, xtal_rot: np.ndarray, params: Optional[List[float]] = None, liq_width: float = 0.0, model: int = 0) -> np.ndarray:
+    def do_bicrystal(self, xtal_rot: np.ndarray, params: Optional[List[float]] = None, liq_width: float = 0.0, model: int = 0,
+                     xtal_shift: Optional[np.ndarray] = None) -> np.ndarray:
         """
         Define a bicrystal with two different crystal orientations.
         
@@ -334,6 +335,13 @@ class setup_pre(setup_base):
             - 0: Cylindrical crystal, extending through z
             - 1: Spherical crystal  
             - 2: Bicrystal with two planar grain boundaries, normal to x
+        xtal_shift : ndarray of float, shape (3,2), optional
+            Rigid translations of the two crystal lattices (column i for crystal i),
+            in the lab frame. The density field of crystal i is n_i(r - t_i). The
+            regions occupied by the crystals (set by `params` and `liq_width`) are
+            not translated. Default: no translation. A relative translation of the
+            crystals, e.g. within a DSC cell (see `get_dsc_lattice()`), samples the
+            microscopic degrees of freedom of the grain boundaries.
         
         Returns
         -------
@@ -343,8 +351,15 @@ class setup_pre(setup_base):
         Raises
         ------
         ValueError
-            If the value of `model` is not supported (should be 0, 1 or 2).
+            If the value of `model` is not supported (should be 0, 1 or 2), or if
+            `xtal_shift` does not have the shape (3,2).
         """
+
+        # Rigid translations of the crystal lattices
+        if xtal_shift is not None:
+            xtal_shift = np.asarray(xtal_shift, dtype=float)
+            if xtal_shift.shape != (3, 2) or not np.all(np.isfinite(xtal_shift)):
+                raise ValueError(f"xtal_shift must be a finite array of shape (3,2), got shape {xtal_shift.shape}")
 
         # Grid
         nx,ny,nz = self._ndiv
@@ -385,8 +400,12 @@ class setup_pre(setup_base):
             raise ValueError(f'Unsupported value: model={model}')
 
         crd = np.array([Xc[condition0], Yc[condition0], Zc[condition0]])
+        if xtal_shift is not None:
+            crd -= xtal_shift[:, 0:1]
         density[condition0] = self.generate_density_field(crd, Rot0)
         crd = np.array([Xc[condition1], Yc[condition1], Zc[condition1]])
+        if xtal_shift is not None:
+            crd -= xtal_shift[:, 1:2]
         density[condition1] = self.generate_density_field(crd, Rot1)
 
         return density

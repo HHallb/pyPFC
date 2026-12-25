@@ -2074,8 +2074,9 @@ class setup_base(setup_grid):
         if np.any(target_domain_size <= 0.0):
             raise ValueError("target_domain_size must be positive in all directions.")
 
-        # Repeat each minimum periodic cell enough times to avoid undershooting.
-        nrep = np.ceil(target_domain_size / min_domain_size).astype(int)
+        # Repeat each minimum periodic cell enough times to avoid undershooting
+        # (with a tolerance for round-off, e.g. a period of 0.9999999999999998 for a target of 1)
+        nrep = np.ceil(target_domain_size / min_domain_size - 1.0e-9).astype(int)
         nrep = np.maximum(nrep, 1)
 
         domain_size_exp = min_domain_size * nrep
@@ -2366,5 +2367,276 @@ class setup_base(setup_grid):
             if planes.size >= min_planes:
                 eps[i] = np.polyfit(np.arange(planes.size), planes, 1)[0] / spacing[i] - 1.0
         return eps
+
+# =====================================================================================
+
+    @staticmethod
+    def _primitive_lattice_basis(struct: str, alat: float) -> np.ndarray:
+        """
+        Primitive lattice basis of a cubic Bravais lattice.
+
+        Parameters
+        ----------
+        struct : {'FCC', 'BCC', 'SC'}
+            Crystal structure.
+        alat : float
+            Lattice parameter.
+
+        Returns
+        -------
+        ndarray of float, shape (3,3)
+            Primitive lattice vectors (columns), in crystal coordinates.
+        """
+        match struct.upper():
+            case 'FCC':
+                P = np.array([[0.0, 1.0, 1.0], [1.0, 0.0, 1.0], [1.0, 1.0, 0.0]]) / 2
+            case 'BCC':
+                P = np.array([[-1.0, 1.0, 1.0], [1.0, -1.0, 1.0], [1.0, 1.0, -1.0]]) / 2
+            case 'SC':
+                P = np.eye(3)
+            case _:
+                raise ValueError(f'Unsupported crystal structure: {struct}')
+        return P * alat
+
+    @staticmethod
+    def _integer_column_basis(G: List[List[int]]) -> Tuple[List[List[int]], List[List[int]]]:
+        """
+        Basis of the lattice spanned by the columns of an integer matrix.
+
+        Unimodular integer column operations bring ``G`` (shape (r, m), rank r)
+        to lower-triangular form ``G @ U = [H | 0]``. Exact integer arithmetic.
+
+        Parameters
+        ----------
+        G : list of list of int
+            Integer matrix, r rows and m >= r columns, of full row rank.
+
+        Returns
+        -------
+        H : list of list of int
+            The first r columns of ``G @ U`` (r x r), a basis of the column lattice of ``G``.
+        U : list of list of int
+            The unimodular transformation (m x m).
+        """
+        G = [[int(v) for v in row] for row in G]
+        r, m = len(G), len(G[0])
+        U = [[int(i == j) for j in range(m)] for i in range(m)]
+        def col_op(i, j, x, y, u, v):
+            # (col_i, col_j) <- (x*col_i + y*col_j, u*col_i + v*col_j), with x*v - y*u = 1
+            for M in (G, U):
+                for row in M:
+                    ci, cj = row[i], row[j]
+                    row[i], row[j] = x*ci + y*cj, u*ci + v*cj
+        def egcd(a, b):
+            x0, y0, x1, y1 = 1, 0, 0, 1
+            while b:
+                q, a, b = a // b, b, a % b
+                x0, x1 = x1, x0 - q*x1
+                y0, y1 = y1, y0 - q*y1
+            return a, x0, y0
+        for i in range(r):
+            for j in range(i + 1, m):
+                a, b = G[i][i], G[i][j]
+                if b == 0:
+                    continue
+                g, x, y = egcd(a, b)
+                if g < 0:
+                    g, x, y = -g, -x, -y
+                col_op(i, j, x, y, -(b // g), a // g)
+            if G[i][i] == 0:
+                raise ValueError("The integer matrix is not of full row rank")
+            if G[i][i] < 0:
+                for M in (G, U):
+                    for row in M:
+                        row[i] = -row[i]
+        return [row[:r] for row in G], U
+
+    @staticmethod
+    def _rationalize(values: np.ndarray, tol: float, max_denominator: int) -> Tuple[List[Fraction], int]:
+        """
+        Rational approximations of floating-point values, with their common denominator.
+
+        Raises
+        ------
+        ValueError
+            If a value is not within ``tol`` of a fraction with denominator <= ``max_denominator``.
+        """
+        fracs = []
+        for v in np.asarray(values, dtype=float).ravel():
+            f = Fraction(float(v)).limit_denominator(max_denominator)
+            if abs(float(f) - v) > tol * max(1.0, abs(v)):
+                raise ValueError(f"Value {v!r} is not rational within the tolerance (denominator <= {max_denominator})")
+            fracs.append(f)
+        den = 1
+        for f in fracs:
+            den = den * f.denominator // np.gcd(den, f.denominator)
+        return fracs, int(den)
+
+    @staticmethod
+    def _lll_reduce(B: np.ndarray, delta: float = 0.99) -> np.ndarray:
+        """
+        LLL reduction of a lattice basis (columns), by integer column operations.
+        """
+        B = np.array(B, dtype=float, copy=True)
+        n = B.shape[1]
+        def gram_schmidt(B):
+            Bs = np.zeros_like(B); mu = np.zeros((n, n))
+            for i in range(n):
+                Bs[:, i] = B[:, i]
+                for j in range(i):
+                    mu[i, j] = B[:, i] @ Bs[:, j] / (Bs[:, j] @ Bs[:, j])
+                    Bs[:, i] -= mu[i, j] * Bs[:, j]
+            return Bs, mu
+        Bs, mu = gram_schmidt(B)
+        k = 1
+        while k < n:
+            for j in range(k - 1, -1, -1):
+                q = round(mu[k, j])
+                if q != 0:
+                    B[:, k] -= q * B[:, j]
+                    Bs, mu = gram_schmidt(B)
+            if Bs[:, k] @ Bs[:, k] >= (delta - mu[k, k-1]**2) * (Bs[:, k-1] @ Bs[:, k-1]):
+                k += 1
+            else:
+                B[:, [k-1, k]] = B[:, [k, k-1]]
+                Bs, mu = gram_schmidt(B)
+                k = max(k - 1, 1)
+        return B
+
+    def get_dsc_lattice(self, rot_a: np.ndarray, rot_b: np.ndarray, plane_normal: Optional[Union[str, List[float], np.ndarray]] = None,
+                        struct: Optional[str] = None, alat: Optional[float] = None,
+                        tol: float = 1.0e-9, max_denominator: int = 10000) -> Dict[str, Any]:
+        """
+        DSC lattice of a bicrystal, and its sublattices related to a grain boundary plane.
+
+        The DSC (displacement shift complete) lattice is the lattice generated
+        by the lattice vectors of both crystals. A rigid translation of one
+        crystal relative to the other by a DSC vector leaves the dichromatic
+        pattern (the union of the two lattices) unchanged, apart from a rigid
+        translation of the whole pattern. Distinct relative translations of the
+        crystals are therefore represented by translations within one DSC cell.
+
+        Parameters
+        ----------
+        rot_a, rot_b : ndarray of float, shape (3,3)
+            Orientations of the two crystals, using the same convention as the
+            crystal rotations passed to `do_bicrystal()` (they map crystal to lab
+            coordinates, r = rot @ c). The misorientation must be a CSL
+            misorientation.
+        plane_normal : {'x', 'y', 'z'} or array_like of float, shape (3,), optional
+            Normal of a grain boundary plane, in the lab frame. If given, the
+            in-plane DSC sublattices are also evaluated (see Returns). The plane
+            must be a rational plane of the DSC lattice (as a CSL plane is).
+        struct : {'FCC', 'BCC', 'SC'}, optional
+            Crystal structure. Defaults to the crystal structure of the simulation.
+        alat : float, optional
+            Lattice parameter. Defaults to the lattice parameter of the simulation.
+        tol : float, optional
+            Tolerance for the identification of rational numbers.
+        max_denominator : int, optional
+            Largest denominator in the identification of rational numbers (this
+            bounds the Sigma values that can be handled).
+
+        Returns
+        -------
+        dict
+            - 'basis' : ndarray, shape (3,3) - reduced (LLL) DSC basis vectors (columns), lab frame
+            - 'volume' : float - volume of the DSC cell
+            - 'sigma' : int - Sigma, the volume of a primitive cell of the crystals divided by the DSC cell volume
+
+            If `plane_normal` is given, also:
+
+            - 'plane_basis' : ndarray, shape (3,2) - reduced basis (columns) of the DSC vectors
+              parallel to the plane
+            - 'plane_area' : float - area of the corresponding in-plane cell
+            - 'step_height' : float - smallest non-zero component of a DSC vector along the normal
+              (equal to 'volume' / 'plane_area')
+            - 'projected_basis' : ndarray, shape (3,2) - reduced basis of the projection of the DSC
+              lattice onto the plane
+            - 'projected_area' : float - area of the corresponding in-plane cell
+
+        Raises
+        ------
+        ValueError
+            If the misorientation is not a CSL misorientation, if the plane is not
+            a rational plane of the DSC lattice, or if the input is invalid.
+
+        Notes
+        -----
+        A DSC vector d can be written as d = a + b, with lattice vectors a and b of
+        crystals a and b. Translating crystal b by d therefore gives the same pair
+        of lattices as translating both crystals by a. In a bicrystal with grain
+        boundary planes at fixed positions (as constructed by `do_bicrystal()`),
+        the grain boundary planes are then displaced by -a relative to the
+        lattices, and the normal component of a is in general not zero, also for
+        DSC vectors parallel to the plane. Relative translations that differ by
+        DSC vectors (or by vectors of the projected lattice) thus give identical
+        bicrystals, up to a rigid translation, only if the grain boundary planes
+        are moved accordingly. Where the grain boundary position along the normal
+        is not otherwise sampled or relaxed, it is an additional degree of freedom.
+
+        The lattice of crystal b is expressed in the primitive basis of crystal a,
+        M = A^-1 B, which is rational for a CSL misorientation. With the common
+        denominator N of M, the DSC lattice is (1/N) A Z^3 generated by the columns
+        of N [I | M], whose basis is obtained by exact integer column operations.
+        """
+        alat   = self._alat if alat is None else alat
+        struct = self._struct if struct is None else struct
+        rot_a  = np.asarray(rot_a, dtype=float).reshape(3, 3)
+        rot_b  = np.asarray(rot_b, dtype=float).reshape(3, 3)
+        P      = self._primitive_lattice_basis(struct, alat)
+        A, B   = rot_a @ P, rot_b @ P
+
+        # Lattice b in the primitive basis of lattice a (rational for a CSL misorientation)
+        try:
+            fracs, N = self._rationalize(np.linalg.solve(A, B), tol, max_denominator)
+        except ValueError:
+            raise ValueError("The crystal orientations are not related by a CSL misorientation (within the tolerance)")
+        M_int = [[int(f * N) for f in fracs[3*i:3*i+3]] for i in range(3)]
+        G     = [[N * int(i == j) for j in range(3)] + M_int[i] for i in range(3)]
+        H, _  = self._integer_column_basis(G)
+        D     = A @ (np.array(H, dtype=float) / N)
+        D     = self._lll_reduce(D)
+        if np.linalg.det(D) < 0:
+            D[:, 2] = -D[:, 2]
+        volume = abs(np.linalg.det(D))
+        sigma  = int(round(abs(np.linalg.det(A)) / volume))
+        out = {'basis': D, 'volume': volume, 'sigma': sigma}
+
+        if plane_normal is not None:
+            if isinstance(plane_normal, str):
+                axes = {'x': 0, 'y': 1, 'z': 2}
+                if plane_normal.lower() not in axes:
+                    raise ValueError(f"plane_normal must be 'x', 'y', 'z' or a vector, got '{plane_normal}'")
+                n = np.eye(3)[axes[plane_normal.lower()]]
+            else:
+                n = np.asarray(plane_normal, dtype=float).reshape(3)
+                n = n / np.linalg.norm(n)
+            # Normal components of the DSC basis vectors, proportional to an integer vector q
+            w   = D.T @ n
+            imx = int(np.argmax(np.abs(w)))
+            try:
+                fr, den = self._rationalize(w / w[imx], tol, max_denominator)
+            except ValueError:
+                raise ValueError(f"The plane with normal {n} is not a rational plane of the DSC lattice")
+            q = [int(f * den) for f in fr]
+            # Unimodular U with q @ U = [g, 0, 0]: columns 2 and 3 span the DSC vectors parallel to the plane
+            _, U = self._integer_column_basis([q])
+            U = np.array(U, dtype=float)
+            Bp = self._lll_reduce(D @ U[:, 1:3])
+            plane_area  = np.linalg.norm(np.cross(Bp[:, 0], Bp[:, 1]))
+            out.update(plane_basis=Bp, plane_area=plane_area, step_height=volume / plane_area)
+            # Projection of the DSC lattice onto the plane: generated by Bp and the projection of D @ U[:, 0]
+            v  = D @ U[:, 0]
+            v  = v - (v @ n) * n
+            c  = np.linalg.lstsq(Bp, v, rcond=None)[0]
+            try:
+                fc, dc = self._rationalize(c, tol, max_denominator)
+            except ValueError:
+                raise ValueError("The projection of the DSC lattice onto the plane is not a lattice (within the tolerance)")
+            Hp, _ = self._integer_column_basis([[dc, 0, int(fc[0] * dc)], [0, dc, int(fc[1] * dc)]])
+            Bq = self._lll_reduce(Bp @ (np.array(Hp, dtype=float) / dc))
+            out.update(projected_basis=Bq, projected_area=np.linalg.norm(np.cross(Bq[:, 0], Bq[:, 1])))
+        return out
 
 # =====================================================================================

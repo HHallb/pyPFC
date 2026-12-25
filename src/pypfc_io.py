@@ -594,6 +594,7 @@ class setup_io(setup_pre):
                 f.write(f"Normalize phase field:     {self._normalize_pf}\n")
                 f.write(f"Update scheme:             {self._update_scheme}\n")
                 f.write(f"Update scheme parameters:  {self._update_scheme_params}\n")
+                f.write(f"Mobility parameter m0:     {getattr(self, '_mobility_m0', 0.0)}\n")
                 f.write(f"Data type, CPU:            {self._dtype_cpu}\n")
                 f.write(f"Data type, GPU:            {self._dtype_gpu}\n")
                 f.write(f"Verbose output:            {self._verbose}\n")

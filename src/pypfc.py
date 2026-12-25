@@ -43,6 +43,7 @@ class setup_simulation(setup_io):
         'normalize_pf':             True,
         'update_scheme':            '1st_order',
         'update_scheme_params':     [1.0, 1.0, 1.0, None, None, None],
+        'mobility_m0':              0.0,
         'device_type':              'gpu',
         'device_number':            0,
         'dtype_cpu':                np.double,
@@ -152,6 +153,7 @@ class setup_simulation(setup_io):
         self._evaluate_phase_field = cfg['evaluate_phase_field']
         self._C20_amplitude        = cfg['C20_amplitude']
         self._C20_alpha            = cfg['C20_alpha']
+        self._mobility_m0          = self._check_mobility_m0(cfg['mobility_m0'])
 
         # Initiate additional class variables
         # ===================================
@@ -498,6 +500,98 @@ class setup_simulation(setup_io):
 
 # =====================================================================================
 
+    @staticmethod
+    def _check_mobility_m0(m0: float) -> float:
+        """
+        Validate the mobility parameter m0.
+
+        Parameters
+        ----------
+        m0 : float
+            Mobility parameter, see `set_mobility_m0()`.
+
+        Returns
+        -------
+        float
+            The validated value.
+
+        Raises
+        ------
+        ValueError
+            If m0 is not a finite, non-negative number.
+        """
+        try:
+            m0 = float(m0)
+        except (TypeError, ValueError):
+            raise ValueError(f"mobility_m0 must be a finite, non-negative number, got {m0!r}")
+        if not np.isfinite(m0) or m0 < 0:
+            raise ValueError(f"mobility_m0 must be a finite, non-negative number, got {m0}")
+        return m0
+
+# =====================================================================================
+
+    def set_mobility_m0(self, m0: float) -> None:
+        """
+        Set the mobility parameter m0 of the time integration.
+
+        The evolution equations use the mobility operator M(k) = k^2 + m0 in
+        Fourier space, for all wave vectors k != 0, and M(0) = 0. With m0 = 0
+        (default), M(k) = k^2, i.e. the conserved PFC dynamics dn/dt = lap(mu).
+        With m0 > 0, density modulations with long wavelengths, which relax
+        slowly (at a rate proportional to k^2) under the conserved dynamics,
+        relax at a rate set by m0 instead. The mean density is still conserved
+        exactly, and the stationary states (uniform chemical potential) are
+        the same as for m0 = 0. The dynamics is, however, not the physical PFC
+        dynamics for m0 > 0, so the option is intended for the equilibration of
+        states, e.g. of grain boundaries, whose time evolution is not of interest.
+
+        Parameters
+        ----------
+        m0 : float
+            Non-negative mobility parameter.
+
+        Raises
+        ------
+        ValueError
+            If m0 is not a finite, non-negative number.
+        """
+        self._mobility_m0 = self._check_mobility_m0(m0)
+        self._simulation_config['mobility_m0'] = self._mobility_m0
+        self.update_density = self._build_update_scheme()
+
+# =====================================================================================
+
+    def get_mobility_m0(self) -> float:
+        """
+        Get the mobility parameter m0 of the time integration.
+
+        Returns
+        -------
+        float
+            Mobility parameter m0, see `set_mobility_m0()`.
+        """
+        return self._mobility_m0
+
+# =====================================================================================
+
+    def _get_mobility_d(self) -> torch.Tensor:
+        """
+        Mobility operator of the time integration in Fourier space.
+
+        Returns
+        -------
+        mob_d : torch.Tensor
+            M(k) = k^2 + m0 for k != 0 and M(0) = 0, with shape (nx, ny, nz//2+1).
+            For m0 = 0, this is the wave vector tensor k^2 itself (no copy).
+        """
+        if self._mobility_m0 == 0.0:
+            return self._k2_d
+        mob_d = self._k2_d + self._mobility_m0
+        mob_d[0, 0, 0] = 0.0
+        return mob_d.contiguous()
+
+# =====================================================================================
+
     def get_energy(self, include_total: bool = False) -> Union[Tuple[np.ndarray, float], Tuple[np.ndarray, float, float]]:
         """
         Get the PFC energy density and its mean value, optionally including total energy.
@@ -668,7 +762,7 @@ class setup_simulation(setup_io):
         based on the update scheme and cleans up accordingly.
         """
         del self._tmp_d, self._C2_d, self._f_den_d, self._f_den2_d, self._f_den3_d
-        del self._den_d, self._f_tmp_d, self._k2_d
+        del self._den_d, self._f_tmp_d, self._k2_d, self._mob_d
         del self._ampl_d, self._nlns_d
 
         if self._update_scheme=='1st_order':
@@ -744,6 +838,10 @@ class setup_simulation(setup_io):
           accurate three-level scheme (see `_update_density_2()`).
         - 'exponential': dn/dt = lap(mu), exponential time differencing (L exact,
           N constant over the time step).
+
+        In Fourier space, lap(mu) is evaluated as -M*mu, with the mobility operator
+        M = k^2 (+ m0 for k != 0), see `set_mobility_m0()`. In the documentation of
+        the update functions, k^2 stands for M.
         """
 
         # Scheme parameters
@@ -756,11 +854,15 @@ class setup_simulation(setup_io):
         if self._use_H2 and self._verbose:
             print("Using an orientation-dependent kernel H2 in the time integration scheme.")
 
+        # Mobility operator, M(k) = k^2 (+ m0 for k != 0)
+        # ===============================================
+        self._mob_d = self._get_mobility_d()
+
         # Pre-compute contants and define the update function
         # ===================================================
         if self._update_scheme == '1st_order':
-            # (n^(n) - dt*k^2*N^(n)) * f_Lterm_d = n^(n+1)
-            self._f_Lterm_d = (1.0 / (1.0 + dt * self._k2_d * self._get_linear_operator_d())).contiguous()
+            # (n^(n) - dt*M*N^(n)) * f_Lterm_d = n^(n+1)
+            self._f_Lterm_d = (1.0 / (1.0 + dt * self._mob_d * self._get_linear_operator_d())).contiguous()
             self.update_density = self._update_density_1
         elif self._update_scheme == '2nd_order':
             if any(p is None for p in self._update_scheme_params[3:]):
@@ -770,8 +872,8 @@ class setup_simulation(setup_io):
             L_d = self._get_linear_operator_d()
             self._f_Lterm0_d = float(4 * gamma)
             self._f_Lterm1_d = float(2 * (dt ** 2) * (alpha ** 2))
-            self._f_Lterm2_d = (2 * (dt ** 2) * (alpha ** 2) * self._k2_d * L_d).contiguous()
-            self._f_Lterm3_d = (2 * gamma + beta * dt + (dt ** 2) * (alpha ** 2) * self._k2_d * L_d).contiguous()
+            self._f_Lterm2_d = (2 * (dt ** 2) * (alpha ** 2) * self._mob_d * L_d).contiguous()
+            self._f_Lterm3_d = (2 * gamma + beta * dt + (dt ** 2) * (alpha ** 2) * self._mob_d * L_d).contiguous()
             if self._f_denOld_d is None:
                 # Density at the previous time step, needed by the three-level scheme (start from rest)
                 self._f_denOld_d = torch.empty_like(self._f_den_d).contiguous()
@@ -779,12 +881,12 @@ class setup_simulation(setup_io):
             self.update_density = self._update_density_2
         elif self._update_scheme == 'exponential':
             # n^(n+1) = f_Lterm1_d * n^(n) + f_Lterm0_d * N^(n), with
-            # f_Lterm1_d = exp(-k^2*L*dt) and f_Lterm0_d = (exp(-k^2*L*dt) - 1)/L (limit -k^2*dt for L = 0)
+            # f_Lterm1_d = exp(-M*L*dt) and f_Lterm0_d = (exp(-M*L*dt) - 1)/L (limit -M*dt for L = 0)
             L_d      = self._get_linear_operator_d()
             L_safe_d = torch.where(L_d == 0, torch.ones_like(L_d), L_d)
-            self._f_Lterm1_d = torch.exp(-self._k2_d * L_d * dt).contiguous()
-            self._f_Lterm0_d = torch.where(L_d == 0, -self._k2_d * dt,
-                                           torch.expm1(-self._k2_d * L_d * dt) / L_safe_d).contiguous()
+            self._f_Lterm1_d = torch.exp(-self._mob_d * L_d * dt).contiguous()
+            self._f_Lterm0_d = torch.where(L_d == 0, -self._mob_d * dt,
+                                           torch.expm1(-self._mob_d * L_d * dt) / L_safe_d).contiguous()
             self.update_density = self._update_density_exp
         else:
             raise ValueError(f"Unknown update_scheme: {self._update_scheme}")
@@ -854,8 +956,8 @@ class setup_simulation(setup_io):
         L_d    = self._get_linear_operator_d()
         f_mu_d = L_d * self._f_den_d - (g2 / 2) * self._f_den2_d + (g3 / 3) * self._f_den3_d
 
-        # alpha^2*k^2 and the positive part of L (implicit regularization of unresolved modes)
-        x_d    = (alpha ** 2) * self._k2_d
+        # alpha^2*M and the positive part of L (implicit regularization of unresolved modes)
+        x_d    = (alpha ** 2) * self._mob_d
         Lpos_d = torch.clamp(L_d, min=0.0)
 
         if dtime_old is None:
@@ -944,10 +1046,10 @@ class setup_simulation(setup_io):
         torch.fft.rfftn(self._den_d.pow(2), out=self._f_den2_d)
         torch.fft.rfftn(self._den_d.pow(3), out=self._f_den3_d)
 
-        # Nonlinear term in-place: self._f_tmp_d = k^2*N = k^2*(g3*self._f_den3_d/3 - g2*self._f_den2_d/2)
+        # Nonlinear term in-place: self._f_tmp_d = M*N = M*(g3*self._f_den3_d/3 - g2*self._f_den2_d/2)
         torch.mul(self._f_den3_d, g3 / 3, out=self._f_tmp_d)
         self._f_tmp_d.sub_(self._f_den2_d, alpha=g2 / 2)
-        self._f_tmp_d.mul_(self._k2_d)
+        self._f_tmp_d.mul_(self._mob_d)
 
         # Update the density field in-place
         self._f_den_d.sub_(self._f_tmp_d, alpha=self._dtime)
@@ -1012,10 +1114,10 @@ class setup_simulation(setup_io):
         torch.fft.rfftn(self._den_d.pow(2), out=self._f_den2_d)
         torch.fft.rfftn(self._den_d.pow(3), out=self._f_den3_d)
 
-        # Nonlinear term in-place: self._f_tmp_d = 2*dt^2*alpha^2*k^2*N = f_Lterm1_d*k^2*(g3*self._f_den3_d/3 - g2*self._f_den2_d/2)
+        # Nonlinear term in-place: self._f_tmp_d = 2*dt^2*alpha^2*M*N = f_Lterm1_d*M*(g3*self._f_den3_d/3 - g2*self._f_den2_d/2)
         torch.mul(self._f_den3_d, f_Lterm1_d * g3 / 3, out=self._f_tmp_d)
         self._f_tmp_d.sub_(self._f_den2_d, alpha=f_Lterm1_d * g2 / 2)
-        self._f_tmp_d.mul_(self._k2_d)
+        self._f_tmp_d.mul_(self._mob_d)
 
         # Remaining terms of the increment (with opposite sign): + 2*dt^2*alpha^2*k^2*L*n^(n-1) - 4*gamma*(n^(n) - n^(n-1))
         self._f_tmp_d.addcmul_(f_Lterm2_d, self._f_denOld_d)

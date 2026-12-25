@@ -10,6 +10,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Added `set_domain_size()` in `pypfc` to change the physical size of the simulation domain in place, keeping the grid (`ndiv`) and the density values at the grid points (affine stretch, unchanged mean density). The wave vectors, the pair correlation function, the directional correlation kernel and phase field kernels (if set) and the time integration operators are re-evaluated. Typical use: relaxing a periodic bicrystal to zero stress normal to the grain boundaries, where a change of the number of lattice planes otherwise leaves the grains uniformly strained
 - Added `ideal_plane_spacing()` in `pypfc_base` to evaluate the spacing of the lattice planes normal to an arbitrary direction (or coordinate axis) for a given crystal orientation and structure (FCC, BCC, SC)
 - Added `measure_grain_strain()` in `pypfc_base` to evaluate the uniform strain of each grain of a periodic multicrystal normal to its grain boundaries (planar, normal to any coordinate axis, any number of grain boundaries), from a fit of the lattice plane positions in the grain interiors
+- Added the configuration parameter `mobility_m0` and the methods `set_mobility_m0()` and `get_mobility_m0()` in `pypfc`. The time integration schemes use the mobility operator M(k) = k^2 + m0 for k != 0 (M(0) = 0) in place of k^2. The default, m0 = 0, gives the conserved PFC dynamics, unchanged. With m0 > 0, long-wavelength density modulations, which relax slowly under the conserved dynamics, relax at a rate set by m0, while the mean density is conserved exactly and the stationary states are unchanged. This accelerates the equilibration of large domains considerably (e.g. by a factor of about 10 for a bicrystal of 60 lattice parameters, at the same time step), at the price of a non-physical path to equilibrium. The value is written to the setup file and to the `simulation` group of HDF5 files
+- Added `get_dsc_lattice()` in `pypfc_base` to evaluate the DSC lattice of a bicrystal (reduced basis, cell volume and Sigma) from the orientations of the two crystals (FCC, BCC, SC, any CSL misorientation), using exact integer arithmetic. For a given grain boundary plane, it also returns the in-plane DSC cell, the in-plane cell of the projection of the DSC lattice onto the plane, and the step height. Note that relative translations of the crystals by DSC vectors give equivalent bicrystals only if the grain boundary planes are displaced accordingly (see the docstring)
+- Added the optional argument `xtal_shift` to `do_bicrystal()` in `pypfc_pre`, for rigid translations of the two crystal lattices (general displacement vectors), e.g. to sample relative translations of the crystals at the grain boundaries
 
 ### Changed
 
@@ -17,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- Corrected `expand_minimum_domain()` in `pypfc_base`: round-off in the minimum periodic domain size (e.g. 0.9999999999999998 instead of 1) could double the number of repetitions (e.g. a domain size of 2 instead of the target 1 along z)
 - Corrected `set_C2_d()` in `pypfc`: the operators of the time integration scheme are now updated (previously, a correlation function set after construction was used in energy evaluations but not in the time integration)
 - Corrected `set_phase_field_smoothing_kernel()` in `pypfc`: `pf_gauss_var=None` now keeps the current variance, as documented (previously it raised an error)
 
