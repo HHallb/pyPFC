@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../../images/pyPFC_favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -59,7 +59,7 @@
     
       <link rel="stylesheet" href="../../stylesheets/extra.css">
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -1485,6 +1485,11 @@
 <td>Evaluate phase field (or not)</td>
 </tr>
 <tr>
+<td>mobility_m0</td>
+<td>0.0</td>
+<td>Mobility parameter <span class="arithmatex">\(m_0\)</span> of the time integration (0: conserved PFC dynamics; <span class="arithmatex">\(&gt; 0\)</span>: accelerated equilibration, see below)</td>
+</tr>
+<tr>
 <td>normalize_pf</td>
 <td>True</td>
 <td>Normalize the phase fields to [0,1], or not</td>
@@ -1574,6 +1579,7 @@
 </tbody>
 </table>
 <p>The parameters <span class="arithmatex">\(\alpha\)</span>, <span class="arithmatex">\(\beta\)</span> and <span class="arithmatex">\(\gamma\)</span> are only used by '2nd_order', which requires <span class="arithmatex">\(\gamma &gt; 0\)</span>. The '2nd_order' scheme starts from rest (zero rate of the density) whenever the density is set by <code>set_density()</code>, and a change of time step by <code>set_dtime()</code> is handled without loss of accuracy. All schemes conserve the mean density exactly.</p>
+<p>In Fourier space, <span class="arithmatex">\(\nabla^2 \mu\)</span> is evaluated as <span class="arithmatex">\(-M(k)\,\hat\mu\)</span> with the mobility operator <span class="arithmatex">\(M(k) = k^2 + m_0\)</span> for <span class="arithmatex">\(k \neq 0\)</span> and <span class="arithmatex">\(M(0) = 0\)</span> (configuration parameter <code>mobility_m0</code>, or <code>set_mobility_m0()</code>). The default, <span class="arithmatex">\(m_0 = 0\)</span>, gives the conserved PFC dynamics. Under the conserved dynamics, density modulations with long wavelengths relax slowly, at a rate proportional to <span class="arithmatex">\(k^2\)</span>, which makes the equilibration of large domains slow (e.g. the redistribution of mass between the grains and the grain boundaries of a bicrystal). With <span class="arithmatex">\(m_0 &gt; 0\)</span>, these modulations relax at a rate set by <span class="arithmatex">\(m_0\)</span> instead, while the mean density is still conserved and the stationary states (uniform chemical potential) are unchanged. The path to equilibrium is then not the physical PFC dynamics, so <span class="arithmatex">\(m_0 &gt; 0\)</span> is intended for the equilibration of states whose time evolution is not of interest.</p>
 <h2 id="pypfc-architecture-overview">pyPFC Architecture Overview<a class="headerlink" href="#pypfc-architecture-overview" title="Permanent link">&para;</a></h2>
 <p>The pyPFC framework follows a strict inheritance hierarchy designed for modularity and extensibility:</p>
 <pre class="mermaid"><code>graph TD

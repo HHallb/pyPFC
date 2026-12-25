@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../../images/pyPFC_favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -59,7 +59,7 @@
     
       <link rel="stylesheet" href="../../stylesheets/extra.css">
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -922,6 +922,17 @@
     <span class="md-ellipsis">
       
         get_device_type
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.pypfc_base.setup_base.get_dsc_lattice" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        get_dsc_lattice
       
     </span>
   </a>
@@ -2643,6 +2654,259 @@ structure during surface indentation, Phys. Rev. B, 58(17):11085-11088, 1998.
 <div class="doc doc-object doc-function">
 
 
+<h3 id="src.pypfc_base.setup_base.get_dsc_lattice" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">get_dsc_lattice</span>
+
+
+<a href="#src.pypfc_base.setup_base.get_dsc_lattice" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">get_dsc_lattice</span><span class="p">(</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">rot_a</span><span class="p">:</span> <span class="n">ndarray</span><span class="p">,</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="n">rot_b</span><span class="p">:</span> <span class="n">ndarray</span><span class="p">,</span>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="n">plane_normal</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>        <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">List</span><span class="p">[</span><span class="nb">float</span><span class="p">],</span> <span class="n">ndarray</span><span class="p">]</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">struct</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="n">alat</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    <span class="n">tol</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1e-09</span><span class="p">,</span>
+</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    <span class="n">max_denominator</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">10000</span><span class="p">,</span>
+</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>DSC lattice of a bicrystal, and its sublattices related to a grain boundary plane.</p>
+<p>The DSC (displacement shift complete) lattice is the lattice generated
+by the lattice vectors of both crystals. A rigid translation of one
+crystal relative to the other by a DSC vector leaves the dichromatic
+pattern (the union of the two lattices) unchanged, apart from a rigid
+translation of the whole pattern. Distinct relative translations of the
+crystals are therefore represented by translations within one DSC cell.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>rot_a</code>
+            </td>
+            <td>
+                  <code>ndarray of float, shape (3,3)</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Orientations of the two crystals, using the same convention as the
+crystal rotations passed to <code>do_bicrystal()</code> (they map crystal to lab
+coordinates, r = rot @ c). The misorientation must be a CSL
+misorientation.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>rot_b</code>
+            </td>
+            <td>
+                  <code>ndarray of float, shape (3,3)</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Orientations of the two crystals, using the same convention as the
+crystal rotations passed to <code>do_bicrystal()</code> (they map crystal to lab
+coordinates, r = rot @ c). The misorientation must be a CSL
+misorientation.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>plane_normal</code>
+            </td>
+            <td>
+                  <code>(&#39;x&#39;, &#39;y&#39;, &#39;z&#39;)</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Normal of a grain boundary plane, in the lab frame. If given, the
+in-plane DSC sublattices are also evaluated (see Returns). The plane
+must be a rational plane of the DSC lattice (as a CSL plane is).</p>
+              </div>
+            </td>
+            <td>
+                  <code>&#39;x&#39;</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>struct</code>
+            </td>
+            <td>
+                  <code>(&#39;FCC&#39;, &#39;BCC&#39;, &#39;SC&#39;)</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Crystal structure. Defaults to the crystal structure of the simulation.</p>
+              </div>
+            </td>
+            <td>
+                  <code>&#39;FCC&#39;</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>alat</code>
+            </td>
+            <td>
+                  <code><span title="float">float</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Lattice parameter. Defaults to the lattice parameter of the simulation.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>tol</code>
+            </td>
+            <td>
+                  <code><span title="float">float</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Tolerance for the identification of rational numbers.</p>
+              </div>
+            </td>
+            <td>
+                  <code>1e-09</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>max_denominator</code>
+            </td>
+            <td>
+                  <code><span title="int">int</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Largest denominator in the identification of rational numbers (this
+bounds the Sigma values that can be handled).</p>
+              </div>
+            </td>
+            <td>
+                  <code>10000</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="dict">dict</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <ul>
+<li>'basis' : ndarray, shape (3,3) - reduced (LLL) DSC basis vectors (columns), lab frame</li>
+<li>'volume' : float - volume of the DSC cell</li>
+<li>'sigma' : int - Sigma, the volume of a primitive cell of the crystals divided by the DSC cell volume</li>
+</ul>
+<p>If <code>plane_normal</code> is given, also:</p>
+<ul>
+<li>'plane_basis' : ndarray, shape (3,2) - reduced basis (columns) of the DSC vectors
+  parallel to the plane</li>
+<li>'plane_area' : float - area of the corresponding in-plane cell</li>
+<li>'step_height' : float - smallest non-zero component of a DSC vector along the normal
+  (equal to 'volume' / 'plane_area')</li>
+<li>'projected_basis' : ndarray, shape (3,2) - reduced basis of the projection of the DSC
+  lattice onto the plane</li>
+<li>'projected_area' : float - area of the corresponding in-plane cell</li>
+</ul>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="ValueError">ValueError</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If the misorientation is not a CSL misorientation, if the plane is not
+a rational plane of the DSC lattice, or if the input is invalid.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<details class="note" open>
+  <summary>Notes</summary>
+  <p>A DSC vector d can be written as d = a + b, with lattice vectors a and b of
+crystals a and b. Translating crystal b by d therefore gives the same pair
+of lattices as translating both crystals by a. In a bicrystal with grain
+boundary planes at fixed positions (as constructed by <code>do_bicrystal()</code>),
+the grain boundary planes are then displaced by -a relative to the
+lattices, and the normal component of a is in general not zero, also for
+DSC vectors parallel to the plane. Relative translations that differ by
+DSC vectors (or by vectors of the projected lattice) thus give identical
+bicrystals, up to a rigid translation, only if the grain boundary planes
+are moved accordingly. Where the grain boundary position along the normal
+is not otherwise sampled or relaxed, it is an additional degree of freedom.</p>
+<p>The lattice of crystal b is expressed in the primitive basis of crystal a,
+M = A^-1 B, which is rational for a CSL misorientation. With the common
+denominator N of M, the DSC lattice is (1/N) A Z^3 generated by the columns
+of N [I | M], whose basis is obtained by exact integer column operations.</p>
+</details>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
 <h3 id="src.pypfc_base.setup_base.get_dtype_cpu" class="doc doc-heading">
             <span class="doc doc-object-name doc-function-name">get_dtype_cpu</span>
 
@@ -3723,7 +3987,7 @@ passed to <code>do_bicrystal()</code> (maps crystal to lab coordinates, r = rot 
                 <code>direction</code>
             </td>
             <td>
-                  <code>(x, y, z)</code>
+                  <code>(&#39;x&#39;, &#39;y&#39;, &#39;z&#39;)</code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -3755,7 +4019,7 @@ passed to <code>do_bicrystal()</code> (maps crystal to lab coordinates, r = rot 
                 <code>struct</code>
             </td>
             <td>
-                  <code>(FCC, BCC, SC)</code>
+                  <code>(&#39;FCC&#39;, &#39;BCC&#39;, &#39;SC&#39;)</code>
             </td>
             <td>
               <div class="doc-md-description">

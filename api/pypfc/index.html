@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../../images/pyPFC_favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -59,7 +59,7 @@
     
       <link rel="stylesheet" href="../../stylesheets/extra.css">
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -1035,6 +1035,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#src.pypfc.setup_simulation.get_mobility_m0" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        get_mobility_m0
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#src.pypfc.setup_simulation.get_phase_field" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1138,6 +1149,17 @@
     <span class="md-ellipsis">
       
         set_dtime
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.pypfc.setup_simulation.set_mobility_m0" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        set_mobility_m0
       
     </span>
   </a>
@@ -2470,6 +2492,49 @@ value. Defaults to False for compatibility with legacy callers.</p>
 <div class="doc doc-object doc-function">
 
 
+<h3 id="src.pypfc.setup_simulation.get_mobility_m0" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">get_mobility_m0</span>
+
+
+<a href="#src.pypfc.setup_simulation.get_mobility_m0" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">get_mobility_m0</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">float</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Get the mobility parameter m0 of the time integration.</p>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="float">float</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Mobility parameter m0, see <code>set_mobility_m0()</code>.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
 <h3 id="src.pypfc.setup_simulation.get_phase_field" class="doc doc-heading">
             <span class="doc doc-object-name doc-function-name">get_phase_field</span>
 
@@ -3044,6 +3109,90 @@ loss of accuracy.</p>
             </td>
             <td>
                 <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="src.pypfc.setup_simulation.set_mobility_m0" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">set_mobility_m0</span>
+
+
+<a href="#src.pypfc.setup_simulation.set_mobility_m0" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">set_mobility_m0</span><span class="p">(</span><span class="n">m0</span><span class="p">:</span> <span class="nb">float</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Set the mobility parameter m0 of the time integration.</p>
+<p>The evolution equations use the mobility operator M(k) = k^2 + m0 in
+Fourier space, for all wave vectors k != 0, and M(0) = 0. With m0 = 0
+(default), M(k) = k^2, i.e. the conserved PFC dynamics dn/dt = lap(mu).
+With m0 &gt; 0, density modulations with long wavelengths, which relax
+slowly (at a rate proportional to k^2) under the conserved dynamics,
+relax at a rate set by m0 instead. The mean density is still conserved
+exactly, and the stationary states (uniform chemical potential) are
+the same as for m0 = 0. The dynamics is, however, not the physical PFC
+dynamics for m0 &gt; 0, so the option is intended for the equilibration of
+states, e.g. of grain boundaries, whose time evolution is not of interest.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>m0</code>
+            </td>
+            <td>
+                  <code><span title="float">float</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Non-negative mobility parameter.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="ValueError">ValueError</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If m0 is not a finite, non-negative number.</p>
+              </div>
             </td>
           </tr>
       </tbody>
